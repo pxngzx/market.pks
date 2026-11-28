@@ -9,7 +9,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 
-<!-- ระบบบังคับล็อกอิน (Auth Guard): ถ้ายังไม่ล็อกอินด้วย @phukhieo.ac.th จะเด้งไปหน้า pagelogin.html ทันที -->
 <script>
   (function enforceSchoolSystemLock() {
     const rawAuth = localStorage.getItem("pk_seller_auth");
@@ -46,7 +45,6 @@
     <a class="active" href="search.html">Buy & Sell</a>
     <a href="index.html#contact">Contact</a>
     <a class="nav-admin" href="admin.html">Admin Login</a>
-    <!-- ปุ่มออกจากระบบสำหรับระบบปิด -->
     <a href="#" id="global-logout" style="color: #db2777; font-weight: 500;">ออกจากระบบ</a>
   </nav>
 </header>
@@ -56,6 +54,28 @@
   <div id="product-detail" class="detail-wrap">
     <div class="empty-state">กำลังโหลดรายละเอียด...</div>
   </div>
+
+  <section id="comments-section" class="comments-box">
+    <div class="comments-header">
+      <div>
+        <span class="eyebrow">COMMUNITY DISCUSSION</span>
+        <h2>ความคิดเห็นเกี่ยวกับสินค้า</h2>
+      </div>
+      <span id="comment-count" class="comment-count-badge">0 ความคิดเห็น</span>
+    </div>
+
+    <form id="comment-form" class="comment-form">
+      <textarea id="comment-input" rows="3" maxlength="400" required placeholder="สอบถามรายละเอียดสินค้า หรือแสดงความคิดเห็นอย่างสุภาพ..."></textarea>
+      <div class="comment-form-footer">
+        <span id="comment-user-hint" class="comment-hint"></span>
+        <button id="comment-submit" class="btn btn-primary" type="submit">ส่งความคิดเห็น</button>
+      </div>
+    </form>
+
+    <div id="comment-list" class="comment-list">
+      <div class="empty-comment">กำลังโหลดความคิดเห็น...</div>
+    </div>
+  </section>
 </main>
 
 <footer class="site-footer">
@@ -72,8 +92,17 @@
   </div>
 </footer>
 
-<!-- สคริปต์ควบคุมปุ่มออกจากระบบ -->
 <script>
+  document.addEventListener("DOMContentLoaded", () => {
+    try {
+      const auth = JSON.parse(localStorage.getItem("pk_seller_auth") || "null");
+      const hint = document.getElementById("comment-user-hint");
+      if (auth?.name && hint) {
+        hint.textContent = `แสดงความคิดเห็นในนาม ${auth.name} (${auth.email})`;
+      }
+    } catch (e) {}
+  });
+
   document.getElementById("global-logout")?.addEventListener("click", (e) => {
     e.preventDefault();
     localStorage.removeItem("pk_seller_auth");

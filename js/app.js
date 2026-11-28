@@ -1,24 +1,189 @@
-/* Phukhieo Marketing - Google Cloud / Sheets Edition */
+/* Phukhieo Marketing - Google Cloud / Sheets Edition + Account, Like & Comment */
 
-// 🔗 เชื่อมต่อกับ Google Apps Script Web App ของคุณเรียบร้อยแล้ว
-const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwlU6JgdCHgcpKkjD4xAbpFf4nluUISfKL5Ww6zimbgE3jZnquaHX6Mv3Dr61JnAKdf1Q/exec"; 
+const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwlU6JgdCHgcpKkjD4xAbpFf4nluUISfKL5Ww6zimbgE3jZnquaHX6Mv3Dr61JnAKdf1Q/exec";
+const LOCAL_LIKES_KEY = "pk_local_likes_v1";
+const LOCAL_COMMENTS_KEY = "pk_local_comments_v1";
 
 const placeholder = "assets/images/product-placeholder.svg";
 const $ = (selector) => document.querySelector(selector);
-const escapeHTML = (value = "") => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const escapeHTML = (value = "") => String(value).replace(/[&<>"']/g, c => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[c]));
 const money = value => new Intl.NumberFormat("th-TH").format(Number(value) || 0);
 
-// ฟังก์ชันสร้างการ์ดสินค้า
+let socialCache = { likes: [], comments: [] };
+
+function getCurrentUser() {
+  try {
+    const raw = localStorage.getItem("pk_seller_auth");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.email) return null;
+    return {
+      email: String(parsed.email).toLowerCase(),
+      name: parsed.name || parsed.email.split("@")[0],
+      picture: parsed.picture || ""
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getLocalLikes() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_LIKES_KEY) || "[]"); } catch { return []; }
+}
+function saveLocalLikes(arr) {
+  localStorage.setItem(LOCAL_LIKES_KEY, JSON.stringify(arr));
+}
+function getLocalComments() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_COMMENTS_KEY) || "[]"); } catch { return []; }
+}
+function saveLocalComments(arr) {
+  localStorage.setItem(LOCAL_COMMENTS_KEY, JSON.stringify(arr));
+}
+
+function mergeUniqueLikes(remoteLikes = []) {
+  const local = getLocalLikes();
+  const map = new Map();
+  [...remoteLikes, ...local].forEach(item => {
+    if (!item?.productId || !item?.userEmail) return;
+    const key = `${String(item.productId)}__${String(item.userEmail).toLowerCase()}`;
+    map.set(key, { productId: String(item.productId), userEmail: String(item.userEmail).toLowerCase() });
+  });
+  return Array.from(map.values());
+}
+
+function mergeUniqueComments(remoteComments = []) {
+  const local = getLocalComments();
+  const map = new Map();
+  [...remoteComments, ...local].forEach(item => {
+    if (!item?.id || !item?.productId) return;
+    map.set(String(item.id), item);
+  });
+  return Array.from(map.values()).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+}
+
+async function fetchSocialData(forceRefresh = false) {
+  if (!forceRefresh && (socialCache.likes.length || socialCache.comments.length)) {
+    return {
+      likes: mergeUniqueLikes(socialCache.likes),
+      comments: mergeUniqueComments(socialCache.comments)
+    };
+  }
+  try {
+    const res = await fetch(`${GOOGLE_SCRIPT_URL}?type=social`);
+    const data = await res.json();
+    if (data && Array.isArray(data.likes) && Array.isArray(data.comments)) {
+      socialCache = { likes: data.likes, comments: data.comments };
+    }
+  } catch (e) {
+    console.warn("Fallback to local social storage:", e);
+  }
+  return {
+    likes: mergeUniqueLikes(socialCache.likes),
+    comments: mergeUniqueComments(socialCache.comments)
+  };
+}
+
+function getProductLikeInfo(productId, likesList = socialCache.likes) {
+  const pid = String(productId);
+  const user = getCurrentUser();
+  const productLikes = likesList.filter(l => String(l.productId) === pid);
+  const likedByMe = user ? productLikes.some(l => String(l.userEmail).toLowerCase() === user.email) : false;
+  return { count: productLikes.length, liked: likedByMe };
+}
+
+async function toggleProductLike(productId) {
+  const user = getCurrentUser();
+  if (!user) {
+    alert("กรุณาเข้าสู่ระบบด้วยอีเมล @phukhieo.ac.th ก่อนกดถูกใจครับ");
+    return;
+  }
+  const pid = String(productId);
+  const currentLikes = mergeUniqueLikes(socialCache.likes);
+  const existsIdx = currentLikes.findIndex(
+    l => String(l.productId) === pid && String(l.userEmail).toLowerCase() === user.email
+  );
+
+  if (existsIdx >= 0) {
+    currentLikes.splice(existsIdx, 1);
+  } else {
+    currentLikes.push({ productId: pid, userEmail: user.email });
+  }
+
+  socialCache.likes = currentLikes;
+  saveLocalLikes(currentLikes);
+  refreshAllLikeButtons();
+
+  try {
+    await fetch(GOOGLE_SCRIPT_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "toggle_like",
+        productId: pid,
+        userEmail: user.email
+      })
+    });
+  } catch (e) {
+    console.warn("Sync like failed:", e);
+  }
+}
+
+function refreshAllLikeButtons() {
+  const likes = mergeUniqueLikes(socialCache.likes);
+  document.querySelectorAll("[data-like-btn]").forEach(btn => {
+    const pid = btn.dataset.likeBtn;
+    const info = getProductLikeInfo(pid, likes);
+    btn.classList.toggle("liked", info.liked);
+    const iconEl = btn.querySelector(".like-icon");
+    const countEl = btn.querySelector(".like-count");
+    if (iconEl) iconEl.textContent = info.liked ? "♥" : "♡";
+    if (countEl) countEl.textContent = info.count;
+  });
+}
+
+function bindLikeEvents(root = document) {
+  root.querySelectorAll("[data-like-btn]").forEach(btn => {
+    if (btn.dataset.boundLike) return;
+    btn.dataset.boundLike = "1";
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      await toggleProductLike(btn.dataset.likeBtn);
+    });
+  });
+}
+
+function renderLikeButtonHTML(productId, showLabel = false) {
+  const info = getProductLikeInfo(productId, mergeUniqueLikes(socialCache.likes));
+  return `<button type="button" class="like-btn ${info.liked ? "liked" : ""}" data-like-btn="${escapeHTML(productId)}" aria-label="ถูกใจสินค้า">
+    <span class="like-icon">${info.liked ? "♥" : "♡"}</span>
+    <span class="like-count">${info.count}</span>
+    ${showLabel ? `<span class="like-label">${info.liked ? "ถูกใจแล้ว" : "ถูกใจ"}</span>` : ""}
+  </button>`;
+}
+
 function productCard(product, owner = false) {
+  const pid = product.id || "";
   return `<article class="product-card">
-    <a href="product.html?id=${encodeURIComponent(product.id || '')}"><img class="product-image" src="${product.image || placeholder}" alt="${escapeHTML(product.name)}" onerror="this.src='${placeholder}'"></a>
-    <div class="product-card-body"><h3>${escapeHTML(product.name)}</h3><div class="product-price">฿${money(product.price)}</div>
-    <div class="product-meta"><span>${escapeHTML(product.contact || "โรงเรียนภูเขียว")}</span><span class="status-pill">${product.status === "approved" ? "อนุมัติแล้ว" : product.status === "rejected" ? "ไม่อนุมัติ" : "รอตรวจสอบ"}</span></div></div>
-    ${owner ? `<div class="admin-card-actions"><button class="btn btn-danger" data-delete-id="${escapeHTML(product.id || '')}">ลบสินค้า</button></div>` : ""}
+    <a href="product.html?id=${encodeURIComponent(pid)}"><img class="product-image" src="${product.image || placeholder}" alt="${escapeHTML(product.name)}" onerror="this.src='${placeholder}'"></a>
+    <div class="product-card-body">
+      <div class="product-card-top">
+        <h3><a href="product.html?id=${encodeURIComponent(pid)}">${escapeHTML(product.name)}</a></h3>
+        ${renderLikeButtonHTML(pid, false)}
+      </div>
+      <div class="product-price">฿${money(product.price)}</div>
+      <div class="product-meta">
+        <span>${escapeHTML(product.contact || "โรงเรียนภูเขียว")}</span>
+        <span class="status-pill">${product.status === "approved" ? "อนุมัติแล้ว" : product.status === "rejected" ? "ไม่อนุมัติ" : "รอตรวจสอบ"}</span>
+      </div>
+    </div>
+    ${owner ? `<div class="admin-card-actions"><button class="btn btn-danger" data-delete-id="${escapeHTML(pid)}">ลบสินค้า</button></div>` : ""}
   </article>`;
 }
 
-// ดึงข้อมูลสินค้าจาก Google Sheets
 async function fetchProductsFromGoogle() {
   try {
     const response = await fetch(GOOGLE_SCRIPT_URL);
@@ -30,51 +195,185 @@ async function fetchProductsFromGoogle() {
   }
 }
 
-// ระบบหน้าแรก (Home)
 async function setupHome() {
   const target = $("#featured-products");
-  if (target) {
-    const products = await fetchProductsFromGoogle();
-    const approved = products.filter(p => p.status === "approved").slice(0, 3);
-    target.innerHTML = approved.length ? approved.map(p => productCard(p)).join("") : `<div class="empty-state">ยังไม่มีสินค้าแนะนำในขณะนี้</div>`;
-  }
+  if (!target) return;
+  const [products] = await Promise.all([fetchProductsFromGoogle(), fetchSocialData()]);
+  const approved = products.filter(p => p.status === "approved").slice(0, 3);
+  target.innerHTML = approved.length
+    ? approved.map(p => productCard(p)).join("")
+    : `<div class="empty-state">ยังไม่มีสินค้าแนะนำในขณะนี้</div>`;
+  bindLikeEvents(target);
+  refreshAllLikeButtons();
 }
 
-// ระบบค้นหาสินค้า (Search)
 async function setupSearch() {
   const target = $("#all-products");
   if (!target) return;
   const input = $("#search-input"), sort = $("#sort-select"), count = $("#results-count");
-  
-  const allData = await fetchProductsFromGoogle();
+
+  const [allData] = await Promise.all([fetchProductsFromGoogle(), fetchSocialData()]);
   const render = () => {
     let products = allData.filter(p => p.status === "approved");
     const q = (input?.value || "").trim().toLowerCase();
     if (q) products = products.filter(p => `${p.name} ${p.description} ${p.contact}`.toLowerCase().includes(q));
-    if (sort?.value === "price-low") products.sort((a,b) => Number(a.price) - Number(b.price));
-    else if (sort?.value === "price-high") products.sort((a,b) => Number(b.price) - Number(a.price));
-    else products.sort((a,b) => Number(b.createdAt) - Number(a.createdAt));
+    if (sort?.value === "price-low") products.sort((a, b) => Number(a.price) - Number(b.price));
+    else if (sort?.value === "price-high") products.sort((a, b) => Number(b.price) - Number(a.price));
+    else products.sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
     if (count) count.textContent = `พบ ${products.length} รายการ`;
-    target.innerHTML = products.length ? products.map(p => productCard(p)).join("") : `<div class="empty-state">ไม่พบสินค้า</div>`;
+    target.innerHTML = products.length
+      ? products.map(p => productCard(p)).join("")
+      : `<div class="empty-state">ไม่พบสินค้า</div>`;
+    bindLikeEvents(target);
+    refreshAllLikeButtons();
   };
-  input?.addEventListener("input", render); sort?.addEventListener("change", render); render();
+  input?.addEventListener("input", render);
+  sort?.addEventListener("change", render);
+  render();
 }
 
-// ระบบรายละเอียดสินค้า (Detail)
+function formatCommentTime(ts) {
+  if (!ts) return "";
+  const d = new Date(Number(ts));
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" });
+}
+
 async function setupDetail() {
   const target = $("#product-detail");
   if (!target) return;
   const id = new URLSearchParams(location.search).get("id");
-  const products = await fetchProductsFromGoogle();
+  const [products, social] = await Promise.all([fetchProductsFromGoogle(), fetchSocialData()]);
+  socialCache = social;
+
   const product = products.find(p => String(p.id) === String(id) && p.status === "approved");
-  if (!product) { target.innerHTML = `<div class="empty-state">ไม่พบสินค้านี้ หรือสินค้ายังไม่ได้รับการอนุมัติ</div>`; return; }
-  target.innerHTML = `<img class="detail-image" src="${product.image || placeholder}" alt="${escapeHTML(product.name)}" onerror="this.src='${placeholder}'">
-    <div class="detail-info"><span class="eyebrow">PHUKHIEO MARKETPLACE</span><h1>${escapeHTML(product.name)}</h1><div class="detail-price">฿${money(product.price)}</div>
-    <p class="detail-description">${escapeHTML(product.description || "ไม่มีรายละเอียดเพิ่มเติม")}</p>
-    <div class="detail-contact"><b>ช่องทางติดต่อผู้ขาย</b><p>${escapeHTML(product.contact)}</p><small>โปรดนัดรับและซื้อขายในพื้นที่ปลอดภัย</small></div></div>`;
+  if (!product) {
+    target.innerHTML = `<div class="empty-state">ไม่พบสินค้านี้ หรือสินค้ายังไม่ได้รับการอนุมัติ</div>`;
+    return;
+  }
+
+  target.innerHTML = `
+    <img class="detail-image" src="${product.image || placeholder}" alt="${escapeHTML(product.name)}" onerror="this.src='${placeholder}'">
+    <div class="detail-info">
+      <span class="eyebrow">PHUKHIEO MARKETPLACE</span>
+      <h1>${escapeHTML(product.name)}</h1>
+      <div class="detail-actions-row">
+        <div class="detail-price">฿${money(product.price)}</div>
+        ${renderLikeButtonHTML(product.id, true)}
+      </div>
+      <p class="detail-description">${escapeHTML(product.description || "ไม่มีรายละเอียดเพิ่มเติม")}</p>
+      <div class="detail-contact">
+        <b>ช่องทางติดต่อผู้ขาย</b>
+        <p>${escapeHTML(product.contact)}</p>
+        <small>โปรดนัดรับและซื้อขายในพื้นที่ปลอดภัย</small>
+      </div>
+    </div>
+  `;
+  bindLikeEvents(target);
+  refreshAllLikeButtons();
+
+  const commentsBox = $("#comments-section");
+  if (!commentsBox) return;
+
+  const renderComments = () => {
+    const list = mergeUniqueComments(socialCache.comments).filter(c => String(c.productId) === String(product.id));
+    const listEl = $("#comment-list");
+    const countEl = $("#comment-count");
+    if (countEl) countEl.textContent = `${list.length} ความคิดเห็น`;
+    if (listEl) {
+      listEl.innerHTML = list.length
+        ? list.map(c => `
+          <div class="comment-item">
+            <div class="comment-head">
+              <b>${escapeHTML(c.userName || "ผู้ใช้โรงเรียนภูเขียว")}</b>
+              <span>${escapeHTML(formatCommentTime(c.createdAt))}</span>
+            </div>
+            <p class="comment-body">${escapeHTML(c.content)}</p>
+          </div>
+        `).join("")
+        : `<div class="empty-comment">ยังไม่มีความคิดเห็น มาเริ่มคอมเมนต์เป็นคนแรกกันเลย!</div>`;
+    }
+  };
+
+  renderComments();
+
+  const form = $("#comment-form");
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const user = getCurrentUser();
+    if (!user) {
+      alert("กรุณาเข้าสู่ระบบก่อนแสดงความคิดเห็นครับ");
+      return;
+    }
+    const textarea = $("#comment-input");
+    const submitBtn = $("#comment-submit");
+    const content = (textarea?.value || "").trim();
+    if (!content) return;
+
+    const newComment = {
+      id: "cmt_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      productId: String(product.id),
+      userName: user.name,
+      userEmail: user.email,
+      content,
+      createdAt: Date.now()
+    };
+
+    const updated = [...mergeUniqueComments(socialCache.comments), newComment];
+    socialCache.comments = updated;
+    saveLocalComments(updated);
+    if (textarea) textarea.value = "";
+    renderComments();
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "กำลังส่ง...";
+    }
+    try {
+      await fetch(GOOGLE_SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "add_comment", ...newComment })
+      });
+    } catch (err) {
+      console.warn("Send comment failed:", err);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "ส่งความคิดเห็น";
+      }
+    }
+  });
 }
 
-// ระบบเพิ่มสินค้า (Seller)
+async function setupAccountWishlist() {
+  const target = $("#liked-products-list");
+  if (!target) return;
+  const user = getCurrentUser();
+  const [products, social] = await Promise.all([fetchProductsFromGoogle(), fetchSocialData()]);
+  socialCache = social;
+
+  if (!user) {
+    target.innerHTML = `<div class="empty-state">กรุณาเข้าสู่ระบบเพื่อดูรายการสินค้าที่ถูกใจ</div>`;
+    return;
+  }
+
+  const myLikedIds = new Set(
+    mergeUniqueLikes(social.likes)
+      .filter(l => String(l.userEmail).toLowerCase() === user.email)
+      .map(l => String(l.productId))
+  );
+
+  const likedProducts = products.filter(p => p.status === "approved" && myLikedIds.has(String(p.id)));
+  target.innerHTML = likedProducts.length
+    ? likedProducts.map(p => productCard(p)).join("")
+    : `<div class="empty-state">คุณยังไม่ได้กดถูกใจสินค้าใดเลย กด ♡ ที่สินค้าที่ชอบได้เลย!</div>`;
+
+  bindLikeEvents(target);
+  refreshAllLikeButtons();
+}
+
 function setupSeller() {
   const form = $("#product-form");
   if (!form) return;
@@ -82,21 +381,21 @@ function setupSeller() {
   let selectedImageBase64 = "";
 
   imageInput?.addEventListener("change", () => {
-    const file = imageInput.files?.[0]; 
+    const file = imageInput.files?.[0];
     if (!file) return;
 
     if (file.size > 2 * 1024 * 1024) {
       alert("รูปภาพมีขนาดใหญ่เกิน 2 MB ครับ กรุณาเลือกรูปภาพที่มีขนาดเล็กกว่านี้");
-      imageInput.value = ""; 
+      imageInput.value = "";
       selectedImageBase64 = "";
       if (preview) preview.innerHTML = "<span>ภาพตัวอย่างจะแสดงที่นี่</span>";
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = () => { 
-      selectedImageBase64 = reader.result; 
-      if (preview) preview.innerHTML = `<img src="${selectedImageBase64}">`; 
+    reader.onload = () => {
+      selectedImageBase64 = reader.result;
+      if (preview) preview.innerHTML = `<img src="${selectedImageBase64}">`;
     };
     reader.readAsDataURL(file);
   });
@@ -104,26 +403,17 @@ function setupSeller() {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const btn = $("#submit-product");
-    
+
     if (!selectedImageBase64) {
       alert("กรุณาเลือกรูปภาพสินค้าก่อนส่งข้อมูลครับ");
       return;
     }
 
-    const rawAuth = localStorage.getItem("pk_seller_auth");
-    let sellerEmail = "38340@phukhieo.ac.th";
-    let sellerName = "ผู้ใช้งานระบบ";
-    if (rawAuth) {
-      try {
-        const auth = JSON.parse(rawAuth);
-        sellerEmail = auth.email || sellerEmail;
-        sellerName = auth.name || sellerName;
-      } catch(e) {}
-    }
+    const user = getCurrentUser() || { email: "38340@phukhieo.ac.th", name: "ผู้ใช้งานระบบ" };
 
-    if (btn) { 
-      btn.disabled = true; 
-      btn.textContent = "กำลังบันทึกข้อมูล..."; 
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "กำลังบันทึกข้อมูล...";
     }
 
     try {
@@ -137,8 +427,8 @@ function setupSeller() {
         image: selectedImageBase64,
         status: "pending",
         createdAt: Date.now(),
-        sellerEmail: sellerEmail,
-        sellerName: sellerName
+        sellerEmail: user.email,
+        sellerName: user.name
       };
 
       await fetch(GOOGLE_SCRIPT_URL, {
@@ -149,23 +439,22 @@ function setupSeller() {
       });
 
       alert("ส่งสินค้าให้ Admin ตรวจสอบเรียบร้อยแล้วค่ะ! 🌸");
-      form.reset(); 
+      form.reset();
       selectedImageBase64 = "";
       if (preview) preview.innerHTML = "<span>ภาพตัวอย่างจะแสดงที่นี่</span>";
     } catch (e) {
       alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล: " + e.message);
     } finally {
-      if (btn) { 
-        btn.disabled = false; 
-        btn.textContent = "ส่งให้ Admin อนุมัติ ↗"; 
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "ส่งให้ Admin อนุมัติ ↗";
       }
     }
   });
 }
 
-// ระบบ Admin
 function setupAdmin() {
-  const dashboard = $("#admin-dashboard"); 
+  const dashboard = $("#admin-dashboard");
   if (!dashboard) return;
 
   const renderAdmin = async () => {
@@ -176,7 +465,7 @@ function setupAdmin() {
     const pendingTarget = $("#pending-products");
     const approvedTarget = $("#approved-products");
 
-    if(pendingTarget) {
+    if (pendingTarget) {
       pendingTarget.innerHTML = pending.length ? pending.map(p => {
         return `<article class="product-card">
           <img class="product-image" src="${p.image || placeholder}" alt="${escapeHTML(p.name)}" onerror="this.src='${placeholder}'">
@@ -210,7 +499,7 @@ function setupAdmin() {
       }));
     }
 
-    if(approvedTarget) {
+    if (approvedTarget) {
       approvedTarget.innerHTML = approved.length ? approved.map(p => productCard(p, true)).join("") : `<div class="empty-state">ยังไม่มีสินค้าที่อนุมัติ</div>`;
       approvedTarget.querySelectorAll("[data-delete-id]").forEach(btn => {
         btn.addEventListener("click", async () => {
@@ -235,15 +524,14 @@ function setupAdmin() {
   }
 }
 
-// เปิดการทำงานทุกระบบเมื่อโหลดหน้าเว็บ
 document.addEventListener('DOMContentLoaded', () => {
-  setupHome(); 
-  setupSearch(); 
-  setupDetail(); 
-  setupSeller(); 
+  setupHome();
+  setupSearch();
+  setupDetail();
+  setupSeller();
+  setupAccountWishlist();
   setupAdmin();
 
-  // --- ระบบอิโมจิร่วง Whimsical (🍡✨💗🍰🍭) พร้อมปุ่มเปิด/ปิด ---
   const whimsicalEmojis = ['🍡', '✨', '💗', '🍰', '🍭'];
   let emojiInterval = null;
   let isEmojiActive = localStorage.getItem("pk_emojis_enabled") !== "false";
@@ -294,7 +582,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // ดาววิบวับประดับหน้าเว็บ ✦
   const mainContainers = document.querySelectorAll('.hero, .container, header, .card');
   mainContainers.forEach(container => {
     container.style.position = 'relative';

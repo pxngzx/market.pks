@@ -3,13 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ลงขายสินค้า | Phukhieo Marketing</title>
+  <title>บัญชีของฉัน & ลงขายสินค้า | Phukhieo Marketing</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 
-  <!-- ระบบบังคับล็อกอิน (Auth Guard): ถ้ายังไม่ล็อกอินด้วย @phukhieo.ac.th จะเด้งไปหน้า pagelogin.html ทันที -->
   <script>
     (function enforceSchoolSystemLock() {
       const rawAuth = localStorage.getItem("pk_seller_auth");
@@ -84,17 +83,15 @@
       <a href="search.html">Buy & Sell</a>
       <a href="index.html#contact">Contact</a>
       <a class="nav-admin" href="admin.html">Admin Login</a>
-      <!-- ปุ่มออกจากระบบสำหรับระบบปิด -->
       <a href="#" id="global-logout" style="color: #db2777; font-weight: 500;">ออกจากระบบ</a>
     </nav>
   </header>
 
   <main class="page-main">
     <section class="page-heading" id="seller-heading">
-      <span class="eyebrow">YOUR LITTLE SHOP</span>
+      <span class="eyebrow">YOUR ACCOUNT & LITTLE SHOP</span>
       <h1>Sell with <span>us.</span></h1>
-      <p>เพิ่มสินค้าและจัดการรายการสินค้าของคุณ</p>
-      <!-- แถบโปรไฟล์ผู้ขายจะถูกสร้างเพิ่มที่นี่อัตโนมัติ -->
+      <p>จัดการบัญชี สินค้าที่กดถูกใจ และลงขายสินค้าของคุณ</p>
     </section>
 
     <div class="seller-layout">
@@ -103,7 +100,6 @@
         <p class="form-hint">กรอกข้อมูลให้ครบถ้วนก่อนส่งให้ผู้ดูแลตรวจสอบ</p>
         
         <input type="hidden" id="edit-id">
-        <!-- ฟิลด์ซ่อนสำหรับส่งค่าอีเมลและชื่อผู้ขาย -->
         <input type="hidden" id="seller-email">
         <input type="hidden" id="seller-name">
 
@@ -161,6 +157,18 @@
     <section class="section seller-list-section">
       <div class="section-heading">
         <div>
+          <span class="eyebrow">SAVED FAVORITES</span>
+          <h2>สินค้าที่คุณกดถูกใจ<span>.</span></h2>
+        </div>
+      </div>
+      <div id="liked-products-list" class="product-grid">
+        <div class="empty-state">กำลังโหลดรายการที่ถูกใจ...</div>
+      </div>
+    </section>
+
+    <section class="section seller-list-section">
+      <div class="section-heading">
+        <div>
           <span class="eyebrow">YOUR LISTINGS</span>
           <h2>รายการของคุณ<span>.</span></h2>
         </div>
@@ -185,14 +193,12 @@
     </div>
   </footer>
 
-  <!-- สคริปต์จัดการข้อมูลผู้ขาย & ปุ่มออกจากระบบ & แจ้งเตือนแอดมิน -->
   <script>
     document.addEventListener("DOMContentLoaded", () => {
       const rawAuth = localStorage.getItem("pk_seller_auth");
       if (!rawAuth) return;
       const auth = JSON.parse(rawAuth);
 
-      // 1. แสดงแถบโปรไฟล์ผู้ขายและปุ่มออกจากระบบเฉพาะหน้า
       const heading = document.getElementById("seller-heading");
       if (heading) {
         const bar = document.createElement("div");
@@ -209,7 +215,6 @@
         });
       }
 
-      // 2. เติมข้อมูลผู้ขายลงฟอร์มอัตโนมัติ
       const emailInput = document.getElementById("seller-email");
       const nameInput = document.getElementById("seller-name");
       const displayInput = document.getElementById("seller-display");
@@ -219,14 +224,12 @@
       if (nameInput) nameInput.value = auth.name;
       if (displayInput) displayInput.value = `${auth.name} (${auth.email})`;
 
-      // 3. ปุ่มออกจากระบบบน Navbar หลัก
       document.getElementById("global-logout")?.addEventListener("click", (e) => {
         e.preventDefault();
         localStorage.removeItem("pk_seller_auth");
         window.location.replace("pagelogin.html");
       });
 
-      // 4. ดักจับตอนกดส่งสินค้า เพื่อแนบข้อมูลผู้ขายและส่ง Line Notify (ถ้ามี Token)
       const productForm = document.getElementById("product-form");
       if (productForm) {
         productForm.addEventListener("submit", () => {
@@ -237,7 +240,7 @@
             contactInput.value = `${contactInput.value.trim()} | ผู้ขาย: ${auth.name} (${auth.email})`;
           }
 
-          const LINE_NOTIFY_TOKEN = ""; // <-- ใส่ Line Notify Token ตรงนี้ถ้าต้องการให้แจ้งเตือนเข้าไลน์กลุ่มแอดมิน
+          const LINE_NOTIFY_TOKEN = "";
           if (LINE_NOTIFY_TOKEN) {
             const msg = `\n🔔 มีสินค้าใหม่รออนุมัติ!\n📦 สินค้า: ${prodName}\n💰 ราคา: ${prodPrice} บาท\n👤 ผู้ขาย: ${auth.name}\n📧 อีเมล: ${auth.email}\n👉 ตรวจสอบ: https://pxngzx.github.io/market.pks/admin.html`;
             
