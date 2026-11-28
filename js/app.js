@@ -1,4 +1,4 @@
-/* Phukhieo Marketing - Google Cloud / Sheets Edition + Account, Like & Comment + Owner Delete */
+/* Phukhieo Marketing - Google Cloud / Sheets Edition + Account, Like, Comment, Owner Delete & Trending Recommend */
 
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwosonLZnyj-j2nwp7vqzDz6VOJZiyJtdFPtlFL6cWSqLxJ3KcDLtBPKuZRhd9l0Yy0AQ/exec";
 const LOCAL_LIKES_KEY = "pk_local_likes_v1";
@@ -236,18 +236,49 @@ async function deleteProductById(productId, userEmail = null) {
   });
 }
 
+// ระบบหน้าแรก (Home) - ยิ่งคนกดใจเยอะ ยิ่งขึ้นแนะนำสูงๆ
 async function setupHome() {
   const target = $("#featured-products");
   if (!target) return;
-  const [products] = await Promise.all([fetchProductsFromGoogle(), fetchSocialData()]);
-  const approved = products.filter(p => p.status === "approved").slice(0, 3);
-  target.innerHTML = approved.length
-    ? approved.map(p => productCard(p)).join("")
+
+  const [products, social] = await Promise.all([
+    fetchProductsFromGoogle(),
+    fetchSocialData()
+  ]);
+  socialCache = social;
+
+  const likesList = mergeUniqueLikes(social.likes);
+
+  const rankedApproved = products
+    .filter(p => p.status === "approved")
+    .map(p => {
+      const likeCount = likesList.filter(l => String(l.productId) === String(p.id)).length;
+      return { ...p, _likeCount: likeCount };
+    })
+    .sort((a, b) => {
+      if (b._likeCount !== a._likeCount) return b._likeCount - a._likeCount;
+      return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+    })
+    .slice(0, 3);
+
+  target.innerHTML = rankedApproved.length
+    ? rankedApproved.map((p, idx) => {
+      const cardHtml = productCard(p);
+      const badgeText = p._likeCount > 0
+        ? `🔥 ยอดฮิต #${idx + 1} · ♥ ${p._likeCount}`
+        : `✨ แนะนำสำหรับคุณ`;
+      return cardHtml.replace(
+        '<div class="product-card-body">',
+        `<div class="product-card-body"><div class="trending-tag">${escapeHTML(badgeText)}</div>`
+      );
+    }).join("")
     : `<div class="empty-state">ยังไม่มีสินค้าแนะนำในขณะนี้</div>`;
+
   bindLikeEvents(target);
   refreshAllLikeButtons();
 }
 
+// ระบบค้นหาสินค้า (Search)
 async function setupSearch() {
   const target = $("#all-products");
   if (!target) return;
@@ -280,6 +311,7 @@ function formatCommentTime(ts) {
   return d.toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" });
 }
 
+// ระบบรายละเอียดสินค้า (Detail + Like + Comment + Owner Delete)
 async function setupDetail() {
   const target = $("#product-detail");
   if (!target) return;
@@ -434,7 +466,8 @@ async function setupDetail() {
   });
 }
 
-async function setupSeller() {
+// ระบบเพิ่มสินค้า & รายการสินค้าของฉัน (Seller & My Listings)
+function setupSeller() {
   const form = $("#product-form");
   const myListTarget = $("#my-products-list");
   if (!form && !myListTarget) return;
@@ -555,6 +588,7 @@ async function setupSeller() {
   });
 }
 
+// สินค้าที่ผู้ใช้กดถูกใจ
 async function setupAccountWishlist() {
   const target = $("#liked-products-list");
   if (!target) return;
@@ -582,6 +616,7 @@ async function setupAccountWishlist() {
   refreshAllLikeButtons();
 }
 
+// ระบบ Admin
 function setupAdmin() {
   const dashboard = $("#admin-dashboard");
   if (!dashboard) return;
