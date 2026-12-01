@@ -9,7 +9,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   
-  <!-- โหลด Google Identity Services สำหรับแอดมิน -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script type="module" src="js/app.js" defer></script>
 
@@ -60,7 +59,6 @@
       padding: 10px;
       border-radius: 10px;
     }
-    /* สไตล์ป้ายข้อมูลผู้ขายในการ์ดสินค้าหน้าแอดมิน */
     .product-card .seller-info-tag {
       background: #fdf2f8;
       border: 1.5px dashed #f472b6;
@@ -93,7 +91,6 @@
     <span class="eyebrow">MANAGE THE MARKETPLACE</span>
   </section>
 
-  <!-- ส่วนหน้าล็อกอินแอดมินด้วย Google -->
   <section id="admin-login-panel" class="admin-login-card">
     <h2>Admin Login</h2>
     <p>เข้าสู่ระบบผู้ดูแลระบบด้วยอีเมลโรงเรียน</p>
@@ -121,17 +118,26 @@
     <div id="admin-login-error" class="error-msg"></div>
   </section>
 
-  <!-- แผงควบคุมหลังบ้านของแอดมิน (ซ่อนไว้จนกว่าจะล็อกอินผ่าน) -->
   <section id="admin-dashboard" class="hidden">
     <div class="admin-toolbar">
       <div>
         <h2>รายการรออนุมัติ</h2>
-        <p class="form-hint">ตรวจสอบเนื้อหา ตัวตนผู้ขาย และรูปภาพก่อนอนุมัติ</p>
+        <p class="form-hint">ตรวจสอบเนื้อหา ตัวตนผู้ขาย และรูปภาพก่อนอนุมัติ (ระบบส่งอีเมลแจ้งผู้ขายอัตโนมัติ)</p>
       </div>
       <button id="admin-logout" class="btn btn-outline" type="button">ออกจากระบบแอดมิน</button>
     </div>
     
     <div id="pending-products" class="product-grid"></div>
+
+    <div class="section-heading admin-approved-heading">
+      <div>
+        <span class="eyebrow">USER REPORTS</span>
+        <h2>รายการที่ถูกรายงาน (โพสต์ / คอมเมนต์)</h2>
+      </div>
+    </div>
+    <div id="reported-items-list" class="reports-grid">
+      <div class="empty-state">กำลังโหลดรายการที่ถูกรายงาน...</div>
+    </div>
     
     <div class="section-heading admin-approved-heading">
       <div>
@@ -158,12 +164,10 @@
 </footer>
 
 <script>
-  // รายชื่ออีเมลแอดมินที่อนุญาตให้เข้าสู่ระบบ (จำกัดเฉพาะอีเมล 38340)
   const ADMIN_EMAILS = [
     "38340@phukhieo.ac.th"
   ];
 
-  // ฟังก์ชันถอดรหัส JWT Token จาก Google
   function decodeJwt(token) {
     const base64Url = token.split('.')[1];
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
@@ -171,7 +175,6 @@
     return JSON.parse(jsonPayload);
   }
 
-  // ตรวจสอบสถานะการล็อกอินแอดมินตั้งแต่เปิดหน้าเว็บ
   window.addEventListener("DOMContentLoaded", () => {
     const savedAdmin = localStorage.getItem("pk_admin_auth");
     if (savedAdmin) {
@@ -187,7 +190,6 @@
       }
     }
 
-    // ปุ่มออกจากระบบแอดมิน
     const logoutBtn = document.getElementById("admin-logout");
     if (logoutBtn) {
       logoutBtn.addEventListener("click", () => {
@@ -197,13 +199,11 @@
     }
   });
 
-  // ฟังก์ชันรับค่าเมื่อแอดมินยืนยันตัวตนด้วย Google สำเร็จ
   window.handleAdminLogin = function(response) {
     const payload = decodeJwt(response.credential);
     const email = (payload.email || "").toLowerCase();
     const errorBox = document.getElementById("admin-login-error");
 
-    // ตรวจสอบว่าเป็นอีเมล 38340@phukhieo.ac.th หรือไม่
     if (ADMIN_EMAILS.includes(email)) {
       const adminData = {
         email: email,
@@ -212,20 +212,20 @@
       };
       localStorage.setItem("pk_admin_auth", JSON.stringify(adminData));
       showAdminDashboard(payload.name);
+      window.dispatchEvent(new Event("pk-admin-ready"));
     } else {
       errorBox.style.display = "block";
       errorBox.textContent = `ขออภัย อีเมล (${email}) ไม่มีสิทธิ์เข้าถึงโซนผู้ดูแลระบบ`;
     }
   };
 
-  // ฟังก์ชันสลับหน้าจอแสดงแดชบอร์ดแอดมิน
   function showAdminDashboard(adminName) {
     document.getElementById("admin-login-panel").classList.add("hidden");
     document.getElementById("admin-dashboard").classList.remove("hidden");
     
     const headingDesc = document.querySelector("#admin-dashboard .admin-toolbar p");
     if (headingDesc) {
-      headingDesc.textContent = `ยินดีต้อนรับคุณแอดมิน ${adminName} — ตรวจสอบเนื้อหาและข้อมูลผู้ขายก่อนอนุมัติ`;
+      headingDesc.textContent = `ยินดีต้อนรับคุณแอดมิน ${adminName} — ตรวจสอบเนื้อหา รายงาน และส่งอีเมลแจ้งเตือน`;
     }
   }
 </script>

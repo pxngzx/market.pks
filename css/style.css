@@ -14,7 +14,7 @@
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 
-/* --- พื้นหลังพาสเทล (ชมพู เหลือง ฟ้า) + ลายตารางสีขาว + สีไหลวนนุ่มๆ --- */
+/* --- พื้นหลังธีมสายรุ้งพาสเทล (เริ่มต้น) --- */
 body, body.login-body {
   position: relative !important;
   margin: 0 !important;
@@ -42,7 +42,6 @@ body, body.login-body {
   100% { background-position: 0 0, 0 0, 0% 50%; }
 }
 
-/* --- ตัวหนังสือไล่สีชมพู-เหลือง-ฟ้าพาสเทล แบบอ่านง่าย ไม่กลืนพื้นหลัง --- */
 h1, h2, h3, .brand span:not(.brand-mark), .hero h1, .page-heading h1, .section-heading h2 {
   background: linear-gradient(135deg, #e05688, #e69d24, #3b9ae1) !important;
   -webkit-background-clip: text !important;
@@ -219,7 +218,7 @@ button,input,textarea,select{font:inherit}
 .btn-danger{background:#fff0f2;color:#b74d66}
 .admin-status{margin:0 16px 12px}
 
-/* --- ระบบกดถูกใจ (Like), คอมเมนต์ (Comment) & ป้ายยอดฮิต --- */
+/* --- Like, Comment, Trending & Reports --- */
 .trending-tag {
   display: inline-flex;
   align-items: center;
@@ -262,6 +261,22 @@ button,input,textarea,select{font:inherit}
   background: #ff85a1 !important;
   border-color: #ff85a1 !important;
   color: #ffffff !important;
+}
+
+.report-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fffaf0 !important;
+  border: 1.5px solid #fde68a !important;
+  color: #b45309 !important;
+  padding: 8px 14px !important;
+  border-radius: 12px !important;
+  font-size: 13px !important;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 
 .detail-actions-row {
@@ -356,6 +371,7 @@ button,input,textarea,select{font:inherit}
   gap: 10px;
   font-size: 13px;
   margin-bottom: 6px;
+  flex-wrap: wrap;
 }
 
 .comment-head > div {
@@ -372,6 +388,24 @@ button,input,textarea,select{font:inherit}
 .comment-time {
   font-size: 11px;
   color: var(--muted);
+}
+
+.comment-actions-inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.comment-report-btn {
+  background: #fffbeb !important;
+  color: #b45309 !important;
+  border: 1px solid #fde68a !important;
+  border-radius: 99px !important;
+  padding: 2px 10px !important;
+  font-size: 11.5px !important;
+  cursor: pointer;
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 
 .comment-delete-btn {
@@ -408,11 +442,226 @@ button,input,textarea,select{font:inherit}
   border-radius: 14px;
 }
 
+.reports-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.report-card {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #fbcfe8;
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.report-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-type-pill {
+  background: #fdf2f8;
+  color: #be185d;
+  border: 1px solid #f9a8d4;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.report-target-text, .report-reason-text {
+  color: var(--ink);
+}
+
+.report-meta-text {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.report-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.report-actions .btn {
+  padding: 8px 14px;
+  font-size: 12px;
+}
+
+/* --- ธีมกาแล็กซีโทนมืด (Galaxy Dark Theme) --- */
+[data-theme="galaxy"] body,
+[data-theme="galaxy"] body.login-body,
+body[data-theme="galaxy"],
+body.login-body[data-theme="galaxy"] {
+  background-image:
+    radial-gradient(2px 2px at 18% 24%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1.5px 1.5px at 72% 18%, rgba(196, 181, 253, 0.9), transparent),
+    radial-gradient(2px 2px at 84% 68%, rgba(103, 232, 249, 0.85), transparent),
+    radial-gradient(1.5px 1.5px at 32% 78%, rgba(244, 114, 182, 0.85), transparent),
+    linear-gradient(135deg, #090716 0%, #160f33 42%, #0c1936 78%, #1d0f38 100%) !important;
+  background-size: 240px 240px, 310px 310px, 280px 280px, 220px 220px, 100% 100% !important;
+  background-position: 0 0, 0 0, 0 0, 0 0, 0 0 !important;
+  animation: none !important;
+  color: #f3e8ff !important;
+}
+
+[data-theme="galaxy"] h1,
+[data-theme="galaxy"] h2,
+[data-theme="galaxy"] h3,
+[data-theme="galaxy"] .brand span:not(.brand-mark),
+[data-theme="galaxy"] .hero h1,
+[data-theme="galaxy"] .page-heading h1,
+[data-theme="galaxy"] .section-heading h2 {
+  background: linear-gradient(135deg, #f472b6, #c084fc, #67e8f9) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  background-clip: text !important;
+  filter: drop-shadow(0px 2px 10px rgba(168, 85, 247, 0.45)) !important;
+}
+
+[data-theme="galaxy"] .site-header,
+[data-theme="galaxy"] .site-footer {
+  background: rgba(15, 11, 36, 0.86) !important;
+  border-color: rgba(167, 139, 250, 0.25) !important;
+  color: #ddd6fe !important;
+}
+
+[data-theme="galaxy"] .main-nav {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="galaxy"] .main-nav a:hover,
+[data-theme="galaxy"] .main-nav a.active {
+  color: #f472b6 !important;
+}
+
+[data-theme="galaxy"] .hero,
+[data-theme="galaxy"] .products-section,
+[data-theme="galaxy"] .info-card,
+[data-theme="galaxy"] .product-card,
+[data-theme="galaxy"] .form-card,
+[data-theme="galaxy"] .comments-box,
+[data-theme="galaxy"] .quote-strip,
+[data-theme="galaxy"] .detail-contact,
+[data-theme="galaxy"] .report-card,
+[data-theme="galaxy"] .admin-login-card {
+  background: rgba(23, 17, 54, 0.86) !important;
+  border-color: rgba(167, 139, 250, 0.28) !important;
+  color: #f3e8ff !important;
+  box-shadow: 0 12px 32px rgba(4, 3, 14, 0.55) !important;
+}
+
+[data-theme="galaxy"] .sell-banner {
+  background: linear-gradient(135deg, rgba(46, 20, 84, 0.94), rgba(22, 34, 78, 0.94), rgba(68, 22, 74, 0.94)) !important;
+  border-color: rgba(192, 132, 252, 0.45) !important;
+  color: #f5f3ff !important;
+}
+
+[data-theme="galaxy"] .sell-banner p,
+[data-theme="galaxy"] .section-heading > p,
+[data-theme="galaxy"] .page-heading p,
+[data-theme="galaxy"] .info-card p,
+[data-theme="galaxy"] .detail-description,
+[data-theme="galaxy"] .comment-body,
+[data-theme="galaxy"] .quote-strip small,
+[data-theme="galaxy"] .report-meta-text,
+[data-theme="galaxy"] .form-hint,
+[data-theme="galaxy"] .admin-login-card p {
+  color: #c4b5fd !important;
+}
+
+[data-theme="galaxy"] .hero-lead,
+[data-theme="galaxy"] .form-card label,
+[data-theme="galaxy"] .report-target-text,
+[data-theme="galaxy"] .report-reason-text,
+[data-theme="galaxy"] .admin-login-card h2 {
+  color: #f5f3ff !important;
+  text-shadow: none !important;
+}
+
+[data-theme="galaxy"] .aside-card,
+[data-theme="galaxy"] .comment-item,
+[data-theme="galaxy"] .empty-state,
+[data-theme="galaxy"] .empty-comment,
+[data-theme="galaxy"] .image-preview {
+  background: rgba(34, 24, 77, 0.85) !important;
+  border-color: rgba(167, 139, 250, 0.32) !important;
+  color: #ddd6fe !important;
+}
+
+[data-theme="galaxy"] .form-card input:not([type=file]),
+[data-theme="galaxy"] .form-card textarea,
+[data-theme="galaxy"] .comment-form textarea,
+[data-theme="galaxy"] .search-box,
+[data-theme="galaxy"] .search-panel select {
+  background: rgba(14, 10, 34, 0.9) !important;
+  border-color: rgba(167, 139, 250, 0.35) !important;
+  color: #f5f3ff !important;
+}
+
+[data-theme="galaxy"] .search-box input {
+  background: transparent !important;
+  color: #f5f3ff !important;
+}
+
+#theme-switcher-container {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  z-index: 10000;
+  background: rgba(255, 255, 255, 0.94);
+  padding: 8px 14px;
+  border-radius: 99px;
+  box-shadow: 0 4px 15px rgba(238, 130, 238, 0.3);
+  border: 2px solid #ffb7c5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Kanit', sans-serif;
+  font-size: 13px;
+  color: #c95982;
+  backdrop-filter: blur(5px);
+}
+
+#theme-toggle-btn {
+  background: linear-gradient(135deg, #ff85a1, #ffd166, #70d6ff);
+  color: white;
+  border: none;
+  border-radius: 99px;
+  padding: 4px 12px;
+  cursor: pointer;
+  font-family: 'Kanit', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.15);
+}
+
+[data-theme="galaxy"] #theme-switcher-container {
+  background: rgba(22, 16, 52, 0.94);
+  border-color: #a855f7;
+  color: #e9d5ff;
+  box-shadow: 0 4px 18px rgba(124, 58, 237, 0.45);
+}
+
+[data-theme="galaxy"] #theme-toggle-btn {
+  background: linear-gradient(135deg, #9333ea, #ec4899, #06b6d4);
+}
+
 @media(max-width:800px){
   .main-nav{gap:15px}
   .hero{padding:65px 7vw;gap:20px}
   .hero-art{transform:scale(.85)}
-  .product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .product-grid, .reports-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .section{padding:55px 7vw}
   .page-main{padding:55px 7vw}
   .site-footer{flex-wrap:wrap}
@@ -423,6 +672,7 @@ button,input,textarea,select{font:inherit}
   .site-header{height:72px}
   .menu-toggle{display:block}
   .main-nav{display:none;position:absolute;top:71px;left:0;right:0;background:white;padding:18px 25px 24px;box-shadow:0 15px 25px rgba(0,0,0,0.05);flex-direction:column;align-items:flex-start;gap:15px}
+  [data-theme="galaxy"] .main-nav{background:#150f33;color:#f3e8ff}
   .main-nav.open{display:flex}
   .hero{display:block;padding:60px 8vw 35px;background:rgba(255,255,255,0.88)}
   .hero h1{font-size:56px}
@@ -437,7 +687,7 @@ button,input,textarea,select{font:inherit}
   .quote-strip small{font-size:11px}
   .section{padding:48px 7vw}
   .section-heading{align-items:flex-start;flex-direction:column;gap:8px}
-  .about-grid{grid-template-columns:1fr}
+  .about-grid, .reports-grid{grid-template-columns:1fr}
   .product-grid{grid-template-columns:1fr 1fr;gap:11px}
   .product-image{height:145px}
   .product-card-body{padding:11px}

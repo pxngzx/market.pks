@@ -1,10 +1,13 @@
-/* Phukhieo Marketing - Google Cloud / Sheets Edition + Account, Like, Comment, Owner Delete & Trending Recommend */
+/* Phukhieo Marketing - Full Social, Reports, Theme Switcher & Admin Email Notifications */
 
 const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwosonLZnyj-j2nwp7vqzDz6VOJZiyJtdFPtlFL6cWSqLxJ3KcDLtBPKuZRhd9l0Yy0AQ/exec";
 const LOCAL_LIKES_KEY = "pk_local_likes_v1";
 const LOCAL_COMMENTS_KEY = "pk_local_comments_v1";
+const LOCAL_REPORTS_KEY = "pk_local_reports_v1";
 const DELETED_COMMENTS_KEY = "pk_deleted_comments_v1";
 const DELETED_PRODUCTS_KEY = "pk_deleted_products_v1";
+const DISMISSED_REPORTS_KEY = "pk_dismissed_reports_v1";
+const THEME_KEY = "pk_theme_mode";
 
 const placeholder = "assets/images/product-placeholder.svg";
 const $ = (selector) => document.querySelector(selector);
@@ -13,7 +16,8 @@ const escapeHTML = (value = "") => String(value).replace(/[&<>"']/g, c => ({
 }[c]));
 const money = value => new Intl.NumberFormat("th-TH").format(Number(value) || 0);
 
-let socialCache = { likes: [], comments: [] };
+let socialCache = { likes: [], comments: [], reports: [] };
+let productsCache = [];
 
 function getCurrentUser() {
   try {
@@ -31,29 +35,67 @@ function getCurrentUser() {
   }
 }
 
-function getLocalLikes() {
-  try { return JSON.parse(localStorage.getItem(LOCAL_LIKES_KEY) || "[]"); } catch { return []; }
+function isAdminLoggedIn() {
+  try {
+    const raw = localStorage.getItem("pk_admin_auth");
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed?.email);
+  } catch {
+    return false;
+  }
 }
-function saveLocalLikes(arr) {
-  localStorage.setItem(LOCAL_LIKES_KEY, JSON.stringify(arr));
+
+function getThemeMode() {
+  return localStorage.getItem(THEME_KEY) === "galaxy" ? "galaxy" : "rainbow";
 }
-function getLocalComments() {
-  try { return JSON.parse(localStorage.getItem(LOCAL_COMMENTS_KEY) || "[]"); } catch { return []; }
+
+function applyThemeMode(mode) {
+  const cleanMode = mode === "galaxy" ? "galaxy" : "rainbow";
+  localStorage.setItem(THEME_KEY, cleanMode);
+  document.documentElement.setAttribute("data-theme", cleanMode);
+  document.body?.setAttribute("data-theme", cleanMode);
+  const btn = document.getElementById("theme-toggle-btn");
+  if (btn) {
+    btn.textContent = cleanMode === "galaxy" ? "🌈 สายรุ้ง" : "🌌 กาแล็กซี";
+  }
 }
-function saveLocalComments(arr) {
-  localStorage.setItem(LOCAL_COMMENTS_KEY, JSON.stringify(arr));
+
+function initThemeSwitcher() {
+  applyThemeMode(getThemeMode());
+  if (document.getElementById("theme-switcher-container")) return;
+
+  const box = document.createElement("div");
+  box.id = "theme-switcher-container";
+  box.innerHTML = `
+    <span>ธีม</span>
+    <button id="theme-toggle-btn" type="button">${getThemeMode() === "galaxy" ? "🌈 สายรุ้ง" : "🌌 กาแล็กซี"}</button>
+  `;
+  document.body.appendChild(box);
+
+  document.getElementById("theme-toggle-btn")?.addEventListener("click", () => {
+    const next = getThemeMode() === "galaxy" ? "rainbow" : "galaxy";
+    applyThemeMode(next);
+  });
+}
+
+function readJsonArray(key) {
+  try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; }
+}
+function writeJsonArray(key, arr) {
+  localStorage.setItem(key, JSON.stringify(arr));
 }
 function getDeletedIds(key) {
-  try { return new Set(JSON.parse(localStorage.getItem(key) || "[]").map(String)); } catch { return new Set(); }
+  return new Set(readJsonArray(key).map(String));
 }
 function addDeletedId(key, id) {
   const set = getDeletedIds(key);
   set.add(String(id));
-  localStorage.setItem(key, JSON.stringify(Array.from(set)));
+  writeJsonArray(key, Array.from(set));
 }
 
 function mergeUniqueLikes(remoteLikes = []) {
-  const local = getLocalLikes();
+  const local = readJsonArray(LOCAL_LIKES_KEY);
   const map = new Map();
   [...remoteLikes, ...local].forEach(item => {
     if (!item?.productId || !item?.userEmail) return;
@@ -65,7 +107,7 @@ function mergeUniqueLikes(remoteLikes = []) {
 
 function mergeUniqueComments(remoteComments = []) {
   const deleted = getDeletedIds(DELETED_COMMENTS_KEY);
-  const local = getLocalComments();
+  const local = readJsonArray(LOCAL_COMMENTS_KEY);
   const map = new Map();
   [...remoteComments, ...local].forEach(item => {
     if (!item?.id || !item?.productId) return;
@@ -75,25 +117,49 @@ function mergeUniqueComments(remoteComments = []) {
   return Array.from(map.values()).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
 }
 
+function mergeUniqueReports(remoteReports = []) {
+  const dismissed = getDeletedIds(DISMISSED_REPORTS_KEY);
+  const deletedComments = getDeletedIds(DELETED_COMMENTS_KEY);
+  const deletedProducts = getDeletedIds(DELETED_PRODUCTS_KEY);
+  const local = readJsonArray(LOCAL_REPORTS_KEY);
+  const map = new Map();
+
+  [...remoteReports, ...local].forEach(item => {
+    if (!item?.id || !item?.targetId) return;
+    if (dismissed.has(String(item.id))) return;
+    if (item.targetType === "comment" && deletedComments.has(String(item.targetId))) return;
+    if (item.targetType === "product" && deletedProducts.has(String(item.targetId))) return;
+    map.set(String(item.id), item);
+  });
+
+  return Array.from(map.values()).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+}
+
 async function fetchSocialData(forceRefresh = false) {
-  if (!forceRefresh && (socialCache.likes.length || socialCache.comments.length)) {
+  if (!forceRefresh && (socialCache.likes.length || socialCache.comments.length || socialCache.reports.length)) {
     return {
       likes: mergeUniqueLikes(socialCache.likes),
-      comments: mergeUniqueComments(socialCache.comments)
+      comments: mergeUniqueComments(socialCache.comments),
+      reports: mergeUniqueReports(socialCache.reports)
     };
   }
   try {
     const res = await fetch(`${GOOGLE_SCRIPT_URL}?type=social`);
     const data = await res.json();
-    if (data && Array.isArray(data.likes) && Array.isArray(data.comments)) {
-      socialCache = { likes: data.likes, comments: data.comments };
+    if (data) {
+      socialCache = {
+        likes: Array.isArray(data.likes) ? data.likes : [],
+        comments: Array.isArray(data.comments) ? data.comments : [],
+        reports: Array.isArray(data.reports) ? data.reports : []
+      };
     }
   } catch (e) {
     console.warn("Fallback to local social storage:", e);
   }
   return {
     likes: mergeUniqueLikes(socialCache.likes),
-    comments: mergeUniqueComments(socialCache.comments)
+    comments: mergeUniqueComments(socialCache.comments),
+    reports: mergeUniqueReports(socialCache.reports)
   };
 }
 
@@ -124,7 +190,7 @@ async function toggleProductLike(productId) {
   }
 
   socialCache.likes = currentLikes;
-  saveLocalLikes(currentLikes);
+  writeJsonArray(LOCAL_LIKES_KEY, currentLikes);
   refreshAllLikeButtons();
 
   try {
@@ -177,6 +243,50 @@ function renderLikeButtonHTML(productId, showLabel = false) {
   </button>`;
 }
 
+async function submitReport({ targetType, targetId, targetLabel, targetOwnerEmail }) {
+  const user = getCurrentUser();
+  if (!user) {
+    alert("กรุณาเข้าสู่ระบบก่อนรายงานครับ");
+    return;
+  }
+  const reason = prompt(
+    targetType === "product"
+      ? `ระบุสาเหตุที่รายงานสินค้า "${targetLabel}" (เช่น ราคาไม่เหมาะสม, รูปไม่ตรงปก, สแปม):`
+      : `ระบุสาเหตุที่รายงานความคิดเห็นนี้ (เช่น คำไม่สุภาพ, สแปม, ชักชวนผิดกฎ):`
+  );
+  if (!reason || !reason.trim()) return;
+
+  const reportObj = {
+    id: "rep_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+    targetType,
+    targetId: String(targetId),
+    targetLabel: String(targetLabel || ""),
+    targetOwnerEmail: String(targetOwnerEmail || ""),
+    reason: reason.trim(),
+    reporterName: user.name,
+    reporterEmail: user.email,
+    createdAt: Date.now()
+  };
+
+  const merged = mergeUniqueReports(socialCache.reports);
+  merged.unshift(reportObj);
+  socialCache.reports = merged;
+  writeJsonArray(LOCAL_REPORTS_KEY, merged);
+
+  try {
+    await fetch(GOOGLE_SCRIPT_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "add_report", ...reportObj })
+    });
+  } catch (e) {
+    console.warn("Send report failed:", e);
+  }
+
+  alert("ส่งรายงานไปยังผู้ดูแลระบบเรียบร้อยแล้วครับ/ค่ะ");
+}
+
 function isProductOwner(product, user) {
   if (!product || !user) return false;
   const email = user.email.toLowerCase();
@@ -215,18 +325,27 @@ async function fetchProductsFromGoogle() {
     const response = await fetch(GOOGLE_SCRIPT_URL);
     const data = await response.json();
     const deleted = getDeletedIds(DELETED_PRODUCTS_KEY);
-    return Array.isArray(data) ? data.filter(p => !deleted.has(String(p.id))) : [];
+    const list = Array.isArray(data) ? data.filter(p => !deleted.has(String(p.id))) : [];
+    productsCache = list;
+    return list;
   } catch (e) {
     console.error("Error loading products: ", e);
     return [];
   }
 }
 
-async function deleteProductById(productId, userEmail = null) {
+async function deleteProductById(productId, options = {}) {
   const pid = String(productId);
   addDeletedId(DELETED_PRODUCTS_KEY, pid);
-  const payload = { action: "delete", id: pid };
-  if (userEmail) payload.userEmail = userEmail;
+  const payload = {
+    action: "delete",
+    id: pid,
+    userEmail: options.userEmail || null,
+    targetEmail: options.targetEmail || null,
+    productName: options.productName || "",
+    sendNotification: Boolean(options.sendNotification),
+    reason: options.reason || ""
+  };
 
   await fetch(GOOGLE_SCRIPT_URL, {
     method: "POST",
@@ -236,7 +355,6 @@ async function deleteProductById(productId, userEmail = null) {
   });
 }
 
-// ระบบหน้าแรก (Home) - ยิ่งคนกดใจเยอะ ยิ่งขึ้นแนะนำสูงๆ
 async function setupHome() {
   const target = $("#featured-products");
   if (!target) return;
@@ -278,7 +396,6 @@ async function setupHome() {
   refreshAllLikeButtons();
 }
 
-// ระบบค้นหาสินค้า (Search)
 async function setupSearch() {
   const target = $("#all-products");
   if (!target) return;
@@ -311,7 +428,6 @@ function formatCommentTime(ts) {
   return d.toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" });
 }
 
-// ระบบรายละเอียดสินค้า (Detail + Like + Comment + Owner Delete)
 async function setupDetail() {
   const target = $("#product-detail");
   if (!target) return;
@@ -320,6 +436,7 @@ async function setupDetail() {
   socialCache = social;
 
   const user = getCurrentUser();
+  const adminActive = isAdminLoggedIn();
   const product = products.find(p => String(p.id) === String(id) && p.status === "approved");
   if (!product) {
     target.innerHTML = `<div class="empty-state">ไม่พบสินค้านี้ หรือสินค้ายังไม่ได้รับการอนุมัติ</div>`;
@@ -336,6 +453,7 @@ async function setupDetail() {
       <div class="detail-actions-row">
         <div class="detail-price">฿${money(product.price)}</div>
         ${renderLikeButtonHTML(product.id, true)}
+        <button type="button" id="report-product-btn" class="report-btn">⚑ รายงานสินค้า</button>
         ${canDeleteProduct ? `<button type="button" id="owner-delete-detail-btn" class="btn btn-danger">ลบสินค้าของฉัน</button>` : ""}
       </div>
       <p class="detail-description">${escapeHTML(product.description || "ไม่มีรายละเอียดเพิ่มเติม")}</p>
@@ -349,9 +467,18 @@ async function setupDetail() {
   bindLikeEvents(target);
   refreshAllLikeButtons();
 
+  $("#report-product-btn")?.addEventListener("click", async () => {
+    await submitReport({
+      targetType: "product",
+      targetId: product.id,
+      targetLabel: product.name,
+      targetOwnerEmail: product.sellerEmail || ""
+    });
+  });
+
   $("#owner-delete-detail-btn")?.addEventListener("click", async () => {
     if (!confirm("ต้องการลบสินค้านี้ของคุณออกจากระบบใช่ไหมครับ?")) return;
-    await deleteProductById(product.id, user.email);
+    await deleteProductById(product.id, { userEmail: user.email });
     alert("ลบสินค้าเรียบร้อยแล้วครับ");
     window.location.replace("search.html");
   });
@@ -369,6 +496,7 @@ async function setupDetail() {
       listEl.innerHTML = list.length
         ? list.map(c => {
           const isMyComment = currentUser && String(c.userEmail || "").toLowerCase() === currentUser.email;
+          const canDeleteComment = isMyComment || adminActive;
           return `
             <div class="comment-item" data-comment-id="${escapeHTML(c.id)}">
               <div class="comment-head">
@@ -376,7 +504,10 @@ async function setupDetail() {
                   <b>${escapeHTML(c.userName || "ผู้ใช้โรงเรียนภูเขียว")}</b>
                   <span class="comment-time">${escapeHTML(formatCommentTime(c.createdAt))}</span>
                 </div>
-                ${isMyComment ? `<button type="button" class="comment-delete-btn" data-delete-comment="${escapeHTML(c.id)}">ลบ</button>` : ""}
+                <div class="comment-actions-inline">
+                  <button type="button" class="comment-report-btn" data-report-comment="${escapeHTML(c.id)}">รายงาน</button>
+                  ${canDeleteComment ? `<button type="button" class="comment-delete-btn" data-delete-comment="${escapeHTML(c.id)}">ลบ</button>` : ""}
+                </div>
               </div>
               <p class="comment-body">${escapeHTML(c.content)}</p>
             </div>
@@ -384,15 +515,38 @@ async function setupDetail() {
         }).join("")
         : `<div class="empty-comment">ยังไม่มีความคิดเห็น มาเริ่มคอมเมนต์เป็นคนแรกกันเลย!</div>`;
 
+      listEl.querySelectorAll("[data-report-comment]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const commentId = btn.dataset.reportComment;
+          const targetComment = list.find(item => String(item.id) === String(commentId));
+          await submitReport({
+            targetType: "comment",
+            targetId: commentId,
+            targetLabel: targetComment?.content || "",
+            targetOwnerEmail: targetComment?.userEmail || ""
+          });
+        });
+      });
+
       listEl.querySelectorAll("[data-delete-comment]").forEach(btn => {
         btn.addEventListener("click", async () => {
           const commentId = btn.dataset.deleteComment;
-          if (!confirm("ต้องการลบความคิดเห็นนี้ใช่ไหมครับ?")) return;
+          const targetComment = list.find(item => String(item.id) === String(commentId));
+          const isOwn = currentUser && String(targetComment?.userEmail || "").toLowerCase() === currentUser.email;
+
+          let reason = "";
+          let sendNotification = false;
+          if (!isOwn && adminActive) {
+            reason = prompt("ระบุสาเหตุที่จะส่งแจ้งเตือนไปยังอีเมลผู้คอมเมนต์:") || "ไม่เป็นไปตามกฎระเบียบของชุมชน";
+            sendNotification = true;
+          } else {
+            if (!confirm("ต้องการลบความคิดเห็นนี้ใช่ไหมครับ?")) return;
+          }
 
           addDeletedId(DELETED_COMMENTS_KEY, commentId);
           const remaining = mergeUniqueComments(socialCache.comments).filter(c => String(c.id) !== String(commentId));
           socialCache.comments = remaining;
-          saveLocalComments(remaining);
+          writeJsonArray(LOCAL_COMMENTS_KEY, remaining);
           renderComments();
 
           try {
@@ -403,7 +557,12 @@ async function setupDetail() {
               body: JSON.stringify({
                 action: "delete_comment",
                 id: commentId,
-                userEmail: currentUser.email
+                userEmail: currentUser?.email || null,
+                isAdmin: adminActive,
+                targetEmail: targetComment?.userEmail || "",
+                content: targetComment?.content || "",
+                sendNotification,
+                reason
               })
             });
           } catch (err) {
@@ -440,7 +599,7 @@ async function setupDetail() {
 
     const updated = [...mergeUniqueComments(socialCache.comments), newComment];
     socialCache.comments = updated;
-    saveLocalComments(updated);
+    writeJsonArray(LOCAL_COMMENTS_KEY, updated);
     if (textarea) textarea.value = "";
     renderComments();
 
@@ -466,8 +625,7 @@ async function setupDetail() {
   });
 }
 
-// ระบบเพิ่มสินค้า & รายการสินค้าของฉัน (Seller & My Listings)
-function setupSeller() {
+async function setupSeller() {
   const form = $("#product-form");
   const myListTarget = $("#my-products-list");
   if (!form && !myListTarget) return;
@@ -499,7 +657,7 @@ function setupSeller() {
         if (!confirm("ต้องการลบสินค้านี้ของคุณออกจากระบบใช่ไหมครับ?")) return;
         btn.disabled = true;
         btn.textContent = "กำลังลบ...";
-        await deleteProductById(pid, user.email);
+        await deleteProductById(pid, { userEmail: user.email });
         alert("ลบสินค้าเรียบร้อยแล้วครับ");
         await renderMyListings();
       });
@@ -588,7 +746,6 @@ function setupSeller() {
   });
 }
 
-// สินค้าที่ผู้ใช้กดถูกใจ
 async function setupAccountWishlist() {
   const target = $("#liked-products-list");
   if (!target) return;
@@ -616,18 +773,24 @@ async function setupAccountWishlist() {
   refreshAllLikeButtons();
 }
 
-// ระบบ Admin
 function setupAdmin() {
   const dashboard = $("#admin-dashboard");
   if (!dashboard) return;
 
   const renderAdmin = async () => {
-    const products = await fetchProductsFromGoogle();
+    const [products, social] = await Promise.all([
+      fetchProductsFromGoogle(),
+      fetchSocialData(true)
+    ]);
+    socialCache = social;
+
     const pending = products.filter(p => p.status === "pending");
     const approved = products.filter(p => p.status === "approved");
+    const reports = mergeUniqueReports(social.reports);
 
     const pendingTarget = $("#pending-products");
     const approvedTarget = $("#approved-products");
+    const reportsTarget = $("#reported-items-list");
 
     if (pendingTarget) {
       pendingTarget.innerHTML = pending.length ? pending.map(p => {
@@ -639,26 +802,50 @@ function setupAdmin() {
             <div class="seller-info-tag">👤 ผู้ลงขาย: ${escapeHTML(p.sellerName || "ไม่ระบุ")} <br>📧 ${escapeHTML(p.sellerEmail || "ไม่ระบุอีเมล")}</div>
             <div class="product-meta"><span>${escapeHTML(p.contact || "โรงเรียนภูเขียว")}</span><span class="status-pill">รอตรวจสอบ</span></div>
           </div>
-          <div class="admin-card-actions"><button class="btn btn-success" data-approve="${p.id}">อนุมัติ</button><button class="btn btn-danger" data-reject="${p.id}">ไม่อนุมัติ</button></div>
+          <div class="admin-card-actions">
+            <button type="button" class="btn btn-success" data-approve="${escapeHTML(p.id)}" data-email="${escapeHTML(p.sellerEmail || "")}" data-name="${escapeHTML(p.name || "")}">อนุมัติ + แจ้งเมล</button>
+            <button type="button" class="btn btn-danger" data-reject="${escapeHTML(p.id)}" data-email="${escapeHTML(p.sellerEmail || "")}" data-name="${escapeHTML(p.name || "")}">ปฏิเสธ + แจ้งเมล</button>
+          </div>
         </article>`;
       }).join("") : `<div class="empty-state">ไม่มีสินค้ารออนุมัติ</div>`;
 
       pendingTarget.querySelectorAll("[data-approve]").forEach(b => b.addEventListener("click", async () => {
+        const reason = prompt("หมายเหตุเพิ่มเติมที่จะส่งทางอีเมลถึงผู้ขาย (กดตกลงได้เลย):", "สินค้าผ่านการตรวจสอบเรียบร้อยแล้ว") || "สินค้าผ่านการตรวจสอบเรียบร้อยแล้ว";
         await fetch(GOOGLE_SCRIPT_URL, {
           method: "POST",
           mode: "no-cors",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "update", id: b.dataset.approve, status: "approved" })
+          body: JSON.stringify({
+            action: "update",
+            id: b.dataset.approve,
+            status: "approved",
+            sellerEmail: b.dataset.email,
+            productName: b.dataset.name,
+            reason
+          })
         });
+        alert("อนุมัติและส่งอีเมลแจ้งเตือนผู้ขายแล้วครับ/ค่ะ");
         setTimeout(renderAdmin, 1500);
       }));
+
       pendingTarget.querySelectorAll("[data-reject]").forEach(b => b.addEventListener("click", async () => {
+        const reason = prompt("กรุณาระบุสาเหตุที่ปฏิเสธสินค้า เพื่อส่งแจ้งเตือนทางอีเมลผู้ขาย:");
+        if (reason === null) return;
+        const cleanReason = reason.trim() || "ข้อมูลหรือรูปภาพยังไม่เป็นไปตามเงื่อนไขของระบบ";
         await fetch(GOOGLE_SCRIPT_URL, {
           method: "POST",
           mode: "no-cors",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ action: "update", id: b.dataset.reject, status: "rejected" })
+          body: JSON.stringify({
+            action: "update",
+            id: b.dataset.reject,
+            status: "rejected",
+            sellerEmail: b.dataset.email,
+            productName: b.dataset.name,
+            reason: cleanReason
+          })
         });
+        alert("ปฏิเสธคำขอและส่งสาเหตุทางอีเมลให้ผู้ขายแล้วครับ/ค่ะ");
         setTimeout(renderAdmin, 1500);
       }));
     }
@@ -667,23 +854,119 @@ function setupAdmin() {
       approvedTarget.innerHTML = approved.length ? approved.map(p => productCard(p, true)).join("") : `<div class="empty-state">ยังไม่มีสินค้าที่อนุมัติ</div>`;
       approvedTarget.querySelectorAll("[data-delete-id]").forEach(btn => {
         btn.addEventListener("click", async () => {
-          if (confirm("ต้องการลบสินค้านี้ออกจากระบบใช่ไหมคะ?")) {
-            await deleteProductById(btn.dataset.deleteId);
-            alert("ลบสินค้าเรียบร้อยแล้วค่ะ! 🌸");
-            setTimeout(renderAdmin, 1500);
+          const pid = btn.dataset.deleteId;
+          const prodObj = products.find(item => String(item.id) === String(pid));
+          const reason = prompt("ระบุสาเหตุที่ลบโพสต์สินค้านี้ (เว้นว่างหากไม่ต้องการส่งเมลแจ้งเตือน):") || "";
+          const sendNotification = Boolean(reason.trim());
+          if (!sendNotification && !confirm("ต้องการลบสินค้านี้ออกจากระบบใช่ไหมคะ?")) return;
+
+          await deleteProductById(pid, {
+            targetEmail: prodObj?.sellerEmail || "",
+            productName: prodObj?.name || "",
+            sendNotification,
+            reason: reason.trim()
+          });
+          alert(sendNotification ? "ลบสินค้าและส่งอีเมลแจ้งเตือนแล้วครับ/ค่ะ" : "ลบสินค้าเรียบร้อยแล้วค่ะ!");
+          setTimeout(renderAdmin, 1500);
+        });
+      });
+    }
+
+    if (reportsTarget) {
+      reportsTarget.innerHTML = reports.length ? reports.map(r => {
+        const typeLabel = r.targetType === "comment" ? "💬 คอมเมนต์" : "🛍️ โพสต์สินค้า";
+        return `
+          <div class="report-card" data-report-id="${escapeHTML(r.id)}">
+            <div class="report-card-head">
+              <span class="report-type-pill">${typeLabel}</span>
+              <small>${escapeHTML(formatCommentTime(r.createdAt))}</small>
+            </div>
+            <div class="report-target-text"><b>เนื้อหา:</b> ${escapeHTML(r.targetLabel || r.targetId)}</div>
+            <div class="report-reason-text"><b>สาเหตุที่รายงาน:</b> ${escapeHTML(r.reason)}</div>
+            <div class="report-meta-text">ผู้รายงาน: ${escapeHTML(r.reporterName || "-")} (${escapeHTML(r.reporterEmail || "-")}) · เจ้าของเนื้อหา: ${escapeHTML(r.targetOwnerEmail || "ไม่ระบุอีเมล")}</div>
+            <div class="report-actions">
+              <button type="button" class="btn btn-danger" data-delete-reported="${escapeHTML(r.id)}" data-type="${escapeHTML(r.targetType)}" data-target-id="${escapeHTML(r.targetId)}" data-owner-email="${escapeHTML(r.targetOwnerEmail || "")}" data-label="${escapeHTML(r.targetLabel || "")}">ลบ + แจ้งเมลสาเหตุ</button>
+              <button type="button" class="btn btn-outline" data-dismiss-report="${escapeHTML(r.id)}">ยกเลิกรายงาน</button>
+            </div>
+          </div>
+        `;
+      }).join("") : `<div class="empty-state">ไม่มีรายการที่ถูกรายงาน</div>`;
+
+      reportsTarget.querySelectorAll("[data-delete-reported]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const repId = btn.dataset.deleteReported;
+          const tType = btn.dataset.type;
+          const tId = btn.dataset.targetId;
+          const ownerEmail = btn.dataset.ownerEmail;
+          const label = btn.dataset.label;
+
+          const reason = prompt("ระบุสาเหตุที่จะส่งแจ้งเตือนไปยังอีเมลเจ้าของโพสต์/คอมเมนต์:", "ไม่เป็นไปตามกฎระเบียบของชุมชนโรงเรียนภูเขียว");
+          if (reason === null) return;
+          const cleanReason = reason.trim() || "ไม่เป็นไปตามกฎระเบียบของชุมชนโรงเรียนภูเขียว";
+
+          if (tType === "comment") {
+            addDeletedId(DELETED_COMMENTS_KEY, tId);
+            const remainingComments = mergeUniqueComments(socialCache.comments).filter(c => String(c.id) !== String(tId));
+            socialCache.comments = remainingComments;
+            writeJsonArray(LOCAL_COMMENTS_KEY, remainingComments);
+
+            await fetch(GOOGLE_SCRIPT_URL, {
+              method: "POST",
+              mode: "no-cors",
+              headers: { "Content-Type": "text/plain;charset=utf-8" },
+              body: JSON.stringify({
+                action: "delete_comment",
+                id: tId,
+                isAdmin: true,
+                targetEmail: ownerEmail,
+                content: label,
+                sendNotification: true,
+                reason: cleanReason
+              })
+            });
+          } else {
+            await deleteProductById(tId, {
+              targetEmail: ownerEmail,
+              productName: label,
+              sendNotification: true,
+              reason: cleanReason
+            });
           }
+
+          addDeletedId(DISMISSED_REPORTS_KEY, repId);
+          alert("ลบรายการและส่งอีเมลแจ้งเตือนพร้อมสาเหตุเรียบร้อยแล้วครับ/ค่ะ");
+          setTimeout(renderAdmin, 1500);
+        });
+      });
+
+      reportsTarget.querySelectorAll("[data-dismiss-report]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const repId = btn.dataset.dismissReport;
+          addDeletedId(DISMISSED_REPORTS_KEY, repId);
+          const remaining = mergeUniqueReports(socialCache.reports).filter(item => String(item.id) !== String(repId));
+          socialCache.reports = remaining;
+          writeJsonArray(LOCAL_REPORTS_KEY, remaining);
+
+          await fetch(GOOGLE_SCRIPT_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "dismiss_report", reportId: repId })
+          });
+          renderAdmin();
         });
       });
     }
   };
 
-  const savedAdmin = localStorage.getItem("pk_admin_auth");
-  if (savedAdmin) {
+  window.addEventListener("pk-admin-ready", renderAdmin);
+  if (localStorage.getItem("pk_admin_auth")) {
     renderAdmin();
   }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  initThemeSwitcher();
   setupHome();
   setupSearch();
   setupDetail();
